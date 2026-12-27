@@ -15,8 +15,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("ssdtector")]
 [assembly: AssemblyProduct("ssdtector")]
 [assembly: AssemblyDescription("Crea pendrives de Windows 10 y 11 que revisan el SSD y traen sus drivers")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
 
 class Usb
 {
@@ -60,7 +60,7 @@ class Ventana : Form
     readonly Label estado = new Label(), nota = new Label(), busqueda = new Label();
     readonly List<Control> opciones = new List<Control>();
     List<Usb> discos = new List<Usb>();
-    Process proceso; bool cancelado, buscado, buscando, manual; volatile bool cerrando, corto;
+    Process proceso; bool cancelado, buscado, buscando, manual; volatile bool cerrando, corto; volatile string montado;
 
     public Ventana(string dir, string trabajo)
     {
@@ -258,11 +258,12 @@ class Ventana : Form
         i.StandardOutputEncoding = Encoding.UTF8; i.WorkingDirectory = dir;
         // Evita que módulos de otra versión de PowerShell o del usuario se cuelen en un proceso con permisos.
         i.EnvironmentVariables["PSModulePath"] = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\Modules");
-        var p = new Process(); p.StartInfo = i; cancelado = false;
+        var p = new Process(); p.StartInfo = i; cancelado = false; montado = null;
         string ultimo = "";
         DataReceivedEventHandler h = delegate(object o, DataReceivedEventArgs e)
         {
             if (e.Data == null) return;
+            if (e.Data.StartsWith("@M|")) { montado = e.Data.Substring(3); return; }
             BeginInvoke((Action)delegate
             {
                 if (e.Data.StartsWith("@P|"))
@@ -282,6 +283,7 @@ class Ventana : Form
         new Thread((ThreadStart)delegate
         {
             p.WaitForExit(); int c = p.ExitCode;
+            if (cancelado) LimpiarCancelado(i.FileName);
             BeginInvoke((Action)delegate
             {
                 proceso = null; p.Dispose();
@@ -317,6 +319,19 @@ class Ventana : Form
         // El motor abre curl, wimlib y diskpart: se cierra el árbol completo.
         var i = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskkill.exe"), "/T /F /PID " + p.Id); i.CreateNoWindow = true; i.UseShellExecute = false;
         try { using (var k = Process.Start(i)) k.WaitForExit(10000); } catch (Exception) { }
+    }
+
+    // El motor cortado no alcanza a desmontar el ISO ni a borrar sus temporales.
+    void LimpiarCancelado(string powershell)
+    {
+        try
+        {
+            var i = new ProcessStartInfo(powershell, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Citar(Path.Combine(dir, "ssdtector.ps1")) + " -Accion Soltar -Trabajo " + Citar(trabajo) + (montado == null ? "" : " -Fuente " + Citar(montado)));
+            i.CreateNoWindow = true; i.UseShellExecute = false;
+            i.EnvironmentVariables["PSModulePath"] = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\Modules");
+            using (var k = Process.Start(i)) k.WaitForExit(30000);
+        }
+        catch (Exception) { }
     }
 
     // Una descarga cortada sirve para reanudar, pero ocupa varios GB.

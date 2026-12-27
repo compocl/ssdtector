@@ -1,8 +1,8 @@
 ﻿# ssdtector - crea pendrives de instalación de Windows que revisan el SSD al arrancar.
 # Lo usa la aplicación (con -Gui) y también queda en el pendrive, con menú propio.
 param(
-    [ValidateSet('Menu', 'Crear', 'Preparar', 'Pendientes', 'Buscar', 'Quitar', 'Discos')][string]$Accion = 'Menu',
-    [string]$Fuente,          # Crear: 11, 10 o la ruta de un ISO
+    [ValidateSet('Menu', 'Crear', 'Preparar', 'Pendientes', 'Buscar', 'Quitar', 'Discos', 'Soltar')][string]$Accion = 'Menu',
+    [string]$Fuente,          # Crear: 11, 10 o la ruta de un ISO; Soltar: el ISO que se desmonta, si hay
     [string]$Idioma = 'es-mx',
     [int]$Disco = -1,         # Crear: número del disco USB que se borrará
     [string]$Serie,           # Crear: UniqueId del disco; evita borrar otro si cambió la numeración
@@ -376,8 +376,13 @@ function Invoke-Crear {
         } else {
             if (-not (Test-Path -LiteralPath $Fuente -PathType Leaf)) { throw "No encuentro el ISO: $Fuente" }
             Show-Avance 2 'Abriendo el ISO'
-            $iso = Mount-DiskImage -ImagePath (Resolve-Path -LiteralPath $Fuente).ProviderPath -Access ReadOnly -PassThru
-            $vol = $null; foreach ($i in 1..20) { $vol = Get-DiskImage -ImagePath $iso.ImagePath | Get-Volume -ErrorAction SilentlyContinue; if ($vol) { break }; Start-Sleep -Milliseconds 500 }
+            $ruta = (Resolve-Path -LiteralPath $Fuente).ProviderPath
+            # Si la persona ya lo tenía montado, se deja como estaba.
+            if (-not (Get-DiskImage -ImagePath $ruta).Attached) {
+                if ($Gui) { [Console]::Out.WriteLine("@M|$ruta") }   # la ventana lo desmonta si se cancela
+                $iso = Mount-DiskImage -ImagePath $ruta -Access ReadOnly -PassThru
+            }
+            $vol = $null; foreach ($i in 1..20) { $vol = Get-DiskImage -ImagePath $ruta | Get-Volume -ErrorAction SilentlyContinue; if ($vol) { break }; Start-Sleep -Milliseconds 500 }
             if (-not $vol) { throw 'Windows no pudo abrir el ISO.' }
             $l = "$($vol.DriveLetter)".Trim([char]0, ' ')
             if (-not $l) { $l = Get-LetraLibre; $letraIso = "${l}:"; & "$env:SystemRoot\System32\mountvol.exe" $letraIso $vol.Path | Out-Null }
@@ -491,6 +496,11 @@ try {
     }
     switch ($Accion) {
         'Crear' { Invoke-Crear } 'Discos' { ConvertTo-Json -Compress @(Get-DiscosUsb) } 'Preparar' { Invoke-Preparar } 'Pendientes' { Invoke-Pendientes } 'Quitar' { Invoke-Quitar }
+        # Tras cancelar: el motor cortado no alcanzó a hacerlo.
+        'Soltar' {
+            if ($Fuente) { Dismount-DiskImage -ImagePath $Fuente | Out-Null }
+            Get-ChildItem -LiteralPath $Trabajo -Directory -Filter 'ssdtector_*' | Remove-Item -Recurse -Force
+        }
         'Buscar' { if (-not (Get-Driver $Id.Trim().ToUpper() "$Base\drivers")) { exit 2 } }
     }
 } catch { Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
