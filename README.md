@@ -62,8 +62,11 @@ El arranque se comprobó hasta la configuración inicial de Windows, no hasta el
 Además: creación desde un ISO de Windows 10, y arranque en UEFI y en BIOS antigua.
 El disco "sin driver" es VirtIO, porque una máquina virtual no puede imitar Intel VMD ni AMD RAID.
 
-En equipos reales: un ASUS Zenbook reciente, donde el detector revisó todo sin problemas.
-**Falta confirmar en hardware real** la carga de un driver Intel VMD, Intel RST o AMD RAID.
+En un equipo real: en un ASUS ZenBook UX325EA (Intel de 11ª gen, VMD `8086:9A0B`) el instalador no veía el SSD.
+El detector preparó el driver `iaStorVD` 20.3.2.1007 y el disco apareció en el instalador de Windows 11.
+Ese pendrive se preparó con una versión anterior a la aplicación, con el mismo método.
+
+**Falta confirmar en hardware real** AMD RAID y otros modelos con Intel VMD o RST.
 
 Si lo usas en un equipo que necesite driver, un [issue](../../issues) con el informe ayuda mucho.
 Revísalo antes de publicarlo: incluye el modelo del equipo y de los discos.
