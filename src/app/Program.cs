@@ -15,8 +15,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("ssdtector")]
 [assembly: AssemblyProduct("ssdtector")]
 [assembly: AssemblyDescription("Crea pendrives de Windows 10 y 11 que revisan el SSD y traen sus drivers")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 class Usb
 {
@@ -52,15 +52,15 @@ class Ventana : Form
 
     readonly string dir, trabajo;
     readonly RadioButton w11 = new RadioButton(), w10 = new RadioButton(), iso = new RadioButton(), existente = new RadioButton();
-    readonly ComboBox idioma = new ComboBox(), usb = new ComboBox();
-    readonly TextBox rutaIso = new TextBox(), detalle = new TextBox();
+    readonly ComboBox idioma = new ComboBox(), usb = new ComboBox(), isos = new ComboBox();
+    readonly TextBox detalle = new TextBox();
     readonly Button elegir = new Button(), refrescar = new Button(), crear = new Button(), pendientes = new Button(), informes = new Button(), revisar = new Button();
     readonly CheckBox externos = new CheckBox(), conservar = new CheckBox();
     readonly ProgressBar barra = new ProgressBar();
-    readonly Label estado = new Label(), nota = new Label();
+    readonly Label estado = new Label(), nota = new Label(), busqueda = new Label();
     readonly List<Control> opciones = new List<Control>();
     List<Usb> discos = new List<Usb>();
-    Process proceso; bool cancelado;
+    Process proceso; bool cancelado, buscado, buscando, manual; volatile bool cerrando, corto;
 
     public Ventana(string dir, string trabajo)
     {
@@ -77,7 +77,8 @@ class Ventana : Form
         idioma.DropDownStyle = ComboBoxStyle.DropDownList; Poner(idioma, null, 92, 106, 240);
         foreach (var x in Idiomas) { var p = x.Split('|'); idioma.Items.Add(new Idioma(p[0], p[1])); }
         idioma.SelectedIndex = 0;
-        rutaIso.ReadOnly = true; Poner(rutaIso, null, 28, 106, 450); Poner(elegir, "Elegir...", 488, 104, 104);
+        isos.DropDownStyle = ComboBoxStyle.DropDownList; isos.DropDownWidth = 564; Poner(isos, null, 28, 106, 450); Poner(elegir, "Elegir...", 488, 104, 104);
+        Poner(busqueda, "", 28, 140, 564); busqueda.AutoEllipsis = true;
         Poner(conservar, "Guardar la descarga para hacer más pendrives", 28, 138, 420);
 
         Titulo("2. Elige el pendrive", 178);
@@ -94,9 +95,13 @@ class Ventana : Form
         Poner(pendientes, "Buscar drivers pendientes", 28, 558, 200); Poner(informes, "Ver informes", 238, 558, 150); Poner(revisar, "Revisar este PC", 398, 558, 194);
         pendientes.AccessibleDescription = "Descarga al pendrive los drivers que el detector marcó como faltantes";
 
-        opciones.AddRange(new Control[] { w11, w10, iso, existente, idioma, elegir, conservar, usb, refrescar, externos, pendientes, informes, revisar });
+        opciones.AddRange(new Control[] { w11, w10, iso, existente, idioma, isos, elegir, conservar, usb, refrescar, externos, pendientes, informes, revisar });
         foreach (var r in new[] { w11, w10, iso, existente }) r.CheckedChanged += delegate { Ajustar(); };
         w11.Checked = true;
+        iso.CheckedChanged += delegate { if (iso.Checked) BuscarIso(); };
+        isos.SelectedIndexChanged += delegate { Ajustar(); };
+        isos.SelectionChangeCommitted += delegate { manual = true; };
+        FormClosed += delegate { cerrando = true; };
         elegir.Click += delegate { ElegirIso(); };
         refrescar.Click += delegate { Listar(); };
         externos.CheckedChanged += delegate { Llenar(); };
@@ -126,13 +131,13 @@ class Ventana : Form
     {
         bool baja = w11.Checked || w10.Checked;
         foreach (Control c in Controls) if (c is Label && c.Text == "Idioma") c.Visible = baja;
-        idioma.Visible = conservar.Visible = baja; rutaIso.Visible = elegir.Visible = iso.Checked;
+        idioma.Visible = conservar.Visible = baja; isos.Visible = elegir.Visible = busqueda.Visible = iso.Checked;
         crear.Text = proceso != null ? "Cancelar" : existente.Checked ? "Agregar detector y drivers" : "Crear pendrive";
         var u = Elegido;
         if (u == null) nota.Text = "Conecta un pendrive (16 GB para Windows 11, 8 GB para Windows 10) y presiona Actualizar.";
         else if (existente.Checked) nota.Text = string.IsNullOrEmpty(u.Instalador) ? "Ese pendrive no tiene un instalador de Windows." : "No se borra nada del pendrive.";
         else nota.Text = "Se borrará TODO lo que haya en " + u.Nombre + ".";
-        crear.Enabled = proceso != null || (u != null && (existente.Checked ? !string.IsNullOrEmpty(u.Instalador) : !iso.Checked || rutaIso.Text != ""));
+        crear.Enabled = proceso != null || (u != null && (existente.Checked ? !string.IsNullOrEmpty(u.Instalador) : !iso.Checked || isos.SelectedItem != null));
         foreach (var c in opciones) c.Enabled = proceso == null;
         crear.BackColor = crear.Enabled ? Color.FromArgb(0, 95, 184) : Color.FromArgb(214, 214, 214);
     }
@@ -142,8 +147,46 @@ class Ventana : Form
         using (var d = new OpenFileDialog())
         {
             d.Filter = "Imagen ISO (*.iso)|*.iso"; d.Title = "Elige el ISO de Windows 10 u 11";
-            if (d.ShowDialog(this) == DialogResult.OK) { rutaIso.Text = d.FileName; Ajustar(); }
+            if (d.ShowDialog(this) != DialogResult.OK) return;
+            manual = true;
+            // Si no se reconoce se acepta igual: el motor lo revisa antes de borrar nada.
+            isos.SelectedIndex = Agregar(IsoWindows.Leer(d.FileName) ?? new IsoWindows { Ruta = d.FileName });
         }
+    }
+
+    int Agregar(IsoWindows x)
+    {
+        for (int i = 0; i < isos.Items.Count; i++) if (((IsoWindows)isos.Items[i]).Ruta.Equals(x.Ruta, StringComparison.OrdinalIgnoreCase)) return i;
+        return isos.Items.Add(x);
+    }
+
+    void BuscarIso()
+    {
+        if (buscado) return;
+        buscado = buscando = true; TextoBusqueda();
+        new Thread((ThreadStart)delegate
+        {
+            // Un disco con millones de archivos tomaría minutos; lo cercano a la raíz ya se revisó.
+            var reloj = Stopwatch.StartNew();
+            IsoWindows.BuscarTodos(delegate { if (reloj.Elapsed.TotalSeconds > 45) corto = true; return cerrando || corto; }, delegate(IsoWindows x) { EnVentana(delegate { Agregar(x); TextoBusqueda(); }); });
+            EnVentana(delegate { buscando = false; TextoBusqueda(); });
+        }) { IsBackground = true }.Start();
+    }
+
+    void EnVentana(Action a)
+    {
+        try { if (!cerrando) BeginInvoke(a); } catch (InvalidOperationException) { }   // la ventana se cerró
+    }
+
+    void TextoBusqueda()
+    {
+        int n = isos.Items.Count;
+        // Con varios, que lo elija la persona.
+        if (!buscando && !manual && n == 1) isos.SelectedIndex = 0;
+        string resto = corto ? " Si tienes otro en una subcarpeta, usa Elegir." : "";
+        busqueda.Text = buscando ? "Buscando ISO de Windows 10 y 11 en tus discos..." + (n > 0 ? " Van " + n + "; ya puedes elegir." : "")
+            : n == 0 ? "No encontré ISO de Windows 10 ni 11. Si tienes uno, usa Elegir."
+            : n == 1 ? "Encontré 1 ISO." + resto : "Encontré " + n + " ISO. Elige uno de la lista." + resto;
     }
 
     void Listar()
@@ -176,7 +219,7 @@ class Ventana : Form
         if (existente.Checked) { Motor("-Accion Preparar -Unidad " + u.Instalador.Substring(0, 1), "Preparando el pendrive", null); return; }
         string aviso = "Se borrará TODO el contenido de:\n\n" + u + "\n\nEsto no se puede deshacer. ¿Continuar?";
         if (MessageBox.Show(this, aviso, "Borrar el pendrive", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-        string fuente = w11.Checked ? "11" : w10.Checked ? "10" : rutaIso.Text;
+        string fuente = w11.Checked ? "11" : w10.Checked ? "10" : ((IsoWindows)isos.SelectedItem).Ruta;
         Motor("-Accion Crear -Disco " + u.Numero + " -Serie " + Citar(u.Serie) + " -Fuente " + Citar(fuente) +
               " -Idioma " + ((Idioma)idioma.SelectedItem).Codigo + (conservar.Checked ? " -Conservar" : ""), "Creando el pendrive", delegate(int c) { Listar(); });
     }

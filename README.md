@@ -15,7 +15,7 @@ Windows no ve el SSD hasta que le cargas un driver. Con este pendrive:
 ## Usarlo
 
 1. Descarga `ssdtector-pendrive.exe` desde [Releases](../../releases/latest) y ábrelo. Pide permiso de administrador.
-2. Elige Windows 11, Windows 10 o un ISO que ya tengas, y el idioma.
+2. Elige Windows 11 o Windows 10 y el idioma, o usa un ISO: el programa busca en tus discos los de Windows 10 y 11.
 3. Elige el pendrive (16 GB para Windows 11, 8 GB para Windows 10) y presiona **Crear pendrive**. **Se borra todo lo que tenga.**
 4. Arranca el equipo desde el pendrive como siempre.
 
@@ -65,6 +65,8 @@ El disco "sin driver" es VirtIO, porque una máquina virtual no puede imitar Int
 En un equipo real: en un ASUS ZenBook UX325EA (Intel de 11ª gen, VMD `8086:9A0B`) el instalador no veía el SSD.
 El detector preparó el driver `iaStorVD` 20.3.2.1007 y el disco apareció en el instalador de Windows 11.
 Ese pendrive se preparó con una versión anterior a la aplicación, con el mismo método.
+
+La versión 1.1.0 creó un pendrive físico (Kingston de 64 GB) desde un ISO de Windows 10; los archivos se compararon con el ISO y coinciden.
 
 **Falta confirmar en hardware real** AMD RAID y otros modelos con Intel VMD o RST.
 

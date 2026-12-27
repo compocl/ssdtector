@@ -12,5 +12,5 @@ del /q dist\ssdtector.pdb 2>nul
  /res:dist\ssdtector.exe,ssdtector.exe /res:src\motor\ssdtector.ps1,ssdtector.ps1 /res:src\motor\ssdtector.cmd,ssdtector.cmd ^
  /res:tools\wimlib-imagex.exe,tools/wimlib-imagex.exe /res:tools\libwim-15.dll,tools/libwim-15.dll ^
  /res:tools\COPYING.GPLv3.txt,tools/COPYING.GPLv3.txt /res:tools\COPYING.LGPLv3.txt,tools/COPYING.LGPLv3.txt ^
- src\app\Program.cs || exit /b 1
+ src\app\Program.cs src\app\Iso.cs || exit /b 1
 echo Listo: dist\ssdtector-pendrive.exe
